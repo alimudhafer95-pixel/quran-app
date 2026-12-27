@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>إدارة الدورات القرآنية</title>
+<style>
+  :root { --bg:#f3f6f4; --card:#fff; --text:#17251e; --green:#0f6b46; --line:#cdd8d2; }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme:dark; --bg:#101613; --card:#1a231e; --text:#e8efeb; --line:#34443b; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px; font-family:system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:380px; margin:8vh auto; background:var(--card); padding:24px; border-radius:16px; }
+  h1 { font-size:1.35rem; text-align:center; }
+  input, button { width:100%; padding:14px; margin-top:12px; border-radius:10px; font:inherit; }
+  input { border:1px solid var(--line); background:transparent; color:inherit; }
+  button { border:0; background:var(--green); color:#fff; }
+  #msg { text-align:center; min-height:1.5em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>إدارة الدورات القرآنية</h1>
+  <form id="login">
+    <input id="email" type="email" placeholder="البريد الإلكتروني" required>
+    <input id="password" type="password" placeholder="كلمة المرور" required>
+    <button>تسجيل الدخول</button>
+  </form>
+  <section id="home" hidden>
+    <p id="welcome"></p>
+    <button id="logout">تسجيل الخروج</button>
+  </section>
+  <p id="msg"></p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+if (!window.supabase) $('msg').textContent = 'تعذر تحميل المكتبة، تحقق من الإنترنت.';
+const db = window.supabase.createClient(
+  'https://ftzvrncgndpynsoszbxf.supabase.co',
+  'sb_publishable_01v-Q-B-DgchhTQRWjQI2g_6v7HTJU9'
+);
+const roles = { admin: 'مدير', teacher: 'معلم', guardian: 'ولي أمر' };
+
+async function show() {
+  const { data: { session } } = await db.auth.getSession();
+  $('login').hidden = !!session;
+  $('home').hidden = !session;
+  if (!session) return;
+  const { data, error } = await db.from('profiles')
+    .select('role').eq('id', session.user.id).single();
+  $('welcome').textContent = error
+    ? 'تعذر قراءة الحساب: ' + error.message
+    : 'أهلاً بك، صلاحيتك: ' + roles[data.role];
+}
+
+$('login').onsubmit = async e => {
+  e.preventDefault();
+  $('msg').textContent = 'جاري الدخول...';
+  const { error } = await db.auth.signInWithPassword({
+    email: $('email').value.trim(), password: $('password').value
+  });
+  $('msg').textContent = error ? 'تعذر الدخول: ' + error.message : '';
+  if (!error) show();
+};
+
+$('logout').onclick = async () => { await db.auth.signOut(); show(); };
+show();
+</script>
+</body>
+</html>
