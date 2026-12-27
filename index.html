@@ -14,7 +14,9 @@
   main { max-width:380px; margin:8vh auto; background:var(--card); padding:24px; border-radius:16px; }
   h1 { font-size:1.35rem; text-align:center; }
   input, button { width:100%; padding:14px; margin-top:12px; border-radius:10px; font:inherit; }
-  input { border:1px solid var(--line); background:transparent; color:inherit; }
+  input, select { border:1px solid var(--line); background:transparent; color:inherit; }
+  select { width:100%; padding:14px; margin-top:12px; border-radius:10px; font:inherit; background:var(--card); }
+  h2 { font-size:1.1rem; margin-top:28px; }
   button { border:0; background:var(--green); color:#fff; }
   #msg { text-align:center; min-height:1.5em; }
 </style>
@@ -29,6 +31,27 @@
   </form>
   <section id="home" hidden>
     <p id="welcome"></p>
+    <div id="admin" hidden>
+      <h2>إضافة دورة</h2>
+      <form id="courseForm">
+        <input id="courseName" placeholder="اسم الدورة" required>
+        <button>حفظ الدورة</button>
+      </form>
+      <h2>إضافة حلقة</h2>
+      <form id="circleForm">
+        <select id="courseSelect" required></select>
+        <input id="circleName" placeholder="اسم الحلقة" required>
+        <button>حفظ الحلقة</button>
+      </form>
+      <h2>إضافة طالب</h2>
+      <form id="studentForm">
+        <select id="circleSelect" required></select>
+        <input id="studentName" placeholder="اسم الطالب" required>
+        <button>حفظ الطالب</button>
+      </form>
+      <h2>الطلاب</h2>
+      <ul id="students"></ul>
+    </div>
     <button id="logout">تسجيل الخروج</button>
   </section>
   <p id="msg"></p>
@@ -54,7 +77,67 @@ async function show() {
   $('welcome').textContent = error
     ? 'تعذر قراءة الحساب: ' + error.message
     : 'أهلاً بك، صلاحيتك: ' + roles[data.role];
+  $('admin').hidden = data?.role !== 'admin';
+  if (data?.role === 'admin') loadAdmin();
 }
+
+function fill(select, rows, label) {
+  const old = select.value;
+  select.replaceChildren(new Option(label, ''),
+    ...rows.map(r => new Option(r.name, r.id)));
+  select.value = old;
+}
+
+async function loadAdmin() {
+  const [courses, circles, students] = await Promise.all([
+    db.from('courses').select('id,name').order('id'),
+    db.from('circles').select('id,name').order('id'),
+    db.from('students').select('full_name, enrollments(circles(name))').order('full_name')
+  ]);
+  const error = courses.error || circles.error || students.error;
+  if (error) { $('msg').textContent = 'خطأ: ' + error.message; return; }
+  fill($('courseSelect'), courses.data, 'اختر الدورة');
+  fill($('circleSelect'), circles.data, 'اختر الحلقة');
+  $('students').replaceChildren(...students.data.map(s => {
+    const li = document.createElement('li');
+    li.textContent = s.full_name + ' - ' +
+      s.enrollments.map(e => e.circles.name).join('، ');
+    return li;
+  }));
+}
+
+function onSave(formId, save) {
+  $(formId).onsubmit = async e => {
+    e.preventDefault();
+    const button = e.target.querySelector('button');
+    button.disabled = true;
+    const { error } = await save();
+    button.disabled = false;
+    alert(error ? 'تعذر الحفظ: ' + error.message : 'تم الحفظ');
+    if (!error) {
+      e.target.querySelector('input').value = '';
+      loadAdmin();
+    }
+  };
+}
+
+onSave('courseForm', () =>
+  db.from('courses').insert({ name: $('courseName').value.trim() }));
+
+onSave('circleForm', () =>
+  db.from('circles').insert({
+    course_id: $('courseSelect').value, name: $('circleName').value.trim()
+  }));
+
+onSave('studentForm', async () => {
+  const student = await db.from('students')
+    .insert({ full_name: $('studentName').value.trim() }).select('id').single();
+  if (student.error) return student;
+  const link = await db.from('enrollments')
+    .insert({ student_id: student.data.id, circle_id: $('circleSelect').value });
+  if (link.error) await db.from('students').delete().eq('id', student.data.id);
+  return link;
+});
 
 $('login').onsubmit = async e => {
   e.preventDefault();
