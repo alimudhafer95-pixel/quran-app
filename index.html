@@ -3,153 +3,120 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>إدارة الدورات القرآنية</title>
+<title>نظام المبيعات</title>
 <style>
-  :root { --bg:#f3f6f4; --card:#fff; --text:#17251e; --green:#0f6b46; --line:#cdd8d2; }
-  @media (prefers-color-scheme: dark) {
-    :root { color-scheme:dark; --bg:#101613; --card:#1a231e; --text:#e8efeb; --line:#34443b; }
-  }
-  * { box-sizing:border-box; }
-  body { margin:0; padding:24px; font-family:system-ui,sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width:380px; margin:8vh auto; background:var(--card); padding:24px; border-radius:16px; }
-  h1 { font-size:1.35rem; text-align:center; }
-  input, button { width:100%; padding:14px; margin-top:12px; border-radius:10px; font:inherit; }
-  input, select { border:1px solid var(--line); background:transparent; color:inherit; }
-  select { width:100%; padding:14px; margin-top:12px; border-radius:10px; font:inherit; background:var(--card); }
-  h2 { font-size:1.1rem; margin-top:28px; }
-  button { border:0; background:var(--green); color:#fff; }
-  #msg { text-align:center; min-height:1.5em; }
+  :root { color-scheme: light dark; }
+  body { font-family:system-ui,sans-serif; max-width:480px; margin:auto; padding:16px; }
+  input, select, button { box-sizing:border-box; width:100%; padding:12px; margin-top:8px; font:inherit; border-radius:8px; }
+  .row { display:flex; gap:8px; align-items:center; border-bottom:1px solid #8884; padding:6px 0; }
+  .row span { flex:1; }
+  .row button { width:auto; }
 </style>
 </head>
 <body>
-<main>
-  <h1>إدارة الدورات القرآنية</h1>
-  <form id="login">
-    <input id="email" type="email" placeholder="البريد الإلكتروني" required>
-    <input id="password" type="password" placeholder="كلمة المرور" required>
-    <button>تسجيل الدخول</button>
-  </form>
-  <section id="home" hidden>
-    <p id="welcome"></p>
-    <div id="admin" hidden>
-      <h2>إضافة دورة</h2>
-      <form id="courseForm">
-        <input id="courseName" placeholder="اسم الدورة" required>
-        <button>حفظ الدورة</button>
-      </form>
-      <h2>إضافة حلقة</h2>
-      <form id="circleForm">
-        <select id="courseSelect" required></select>
-        <input id="circleName" placeholder="اسم الحلقة" required>
-        <button>حفظ الحلقة</button>
-      </form>
-      <h2>إضافة طالب</h2>
-      <form id="studentForm">
-        <select id="circleSelect" required></select>
-        <input id="studentName" placeholder="اسم الطالب" required>
-        <button>حفظ الطالب</button>
-      </form>
-      <h2>الطلاب</h2>
-      <ul id="students"></ul>
-    </div>
-    <button id="logout">تسجيل الخروج</button>
-  </section>
-  <p id="msg"></p>
+<h2>نظام المبيعات</h2>
+<form id="login">
+  <input id="email" type="email" placeholder="البريد" required>
+  <input id="password" type="password" placeholder="كلمة المرور" required>
+  <button>دخول</button>
+</form>
+<main id="app" hidden>
+  <h3>الفاتورة</h3>
+  <div id="cart"></div>
+  <p><b id="total"></b></p>
+  <button id="sell">إتمام البيع</button>
+  <p id="today"></p>
+  <h3>المواد</h3>
+  <input id="search" placeholder="بحث عن مادة">
+  <div id="list"></div>
+  <details>
+    <summary>إضافة مادة</summary>
+    <form id="add">
+      <input id="name" placeholder="اسم المادة (مع اللون أو القياس)" required>
+      <select id="category">
+        <option>مواد إنشائية</option><option>عدد</option><option>أصباغ</option><option>أجهزة كهربائية</option>
+      </select>
+      <select id="unit">
+        <option>قطعة</option><option>كيس</option><option>طن</option><option>متر</option><option>كيلو</option><option>غالون</option><option>سطل</option>
+      </select>
+      <input id="cost" type="number" min="0" step="any" placeholder="سعر الشراء (د.ع)" required>
+      <input id="price" type="number" min="0" step="any" placeholder="سعر البيع (د.ع)" required>
+      <input id="stock" type="number" min="0" step="any" placeholder="الكمية الموجودة" required>
+      <button>حفظ</button>
+    </form>
+  </details>
 </main>
-
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-if (!window.supabase) $('msg').textContent = 'تعذر تحميل المكتبة، تحقق من الإنترنت.';
-const db = window.supabase.createClient(
-  'https://upszqczpctyqzyrpnfwj.supabase.co',
-  'sb_publishable_01v-Q-B-DgchhTQRWjQI2g_6v7HTJU9'
-);
-const roles = { admin: 'مدير', teacher: 'معلم', guardian: 'ولي أمر' };
+const db = supabase.createClient('https://upszqczpctyqzyrpnfwj.supabase.co',
+  'sb_publishable_01v-Q-B-DgchhTQRWjQI2g_6v7HTJU9');
+const money = n => Number(n).toLocaleString('en') + ' د.ع';
+let products = [], cart = [];
 
+function row(text, label, action) {
+  const d = document.createElement('div'), s = document.createElement('span'), b = document.createElement('button');
+  d.className = 'row'; s.textContent = text; b.textContent = label; b.onclick = action;
+  d.append(s, b);
+  return d;
+}
+function drawList() {
+  $('list').replaceChildren(...products.filter(p => p.name.includes($('search').value.trim()))
+    .map(p => row(`${p.name} | ${money(p.price)} | المخزن: ${p.stock} ${p.unit}`, 'بيع', () => {
+      const qty = Number(prompt('الكمية؟', '1'));
+      if (!(qty > 0)) return;
+      const line = cart.find(c => c.id === p.id);
+      const all = qty + (line ? line.qty : 0);
+      if (all > p.stock) return alert('الكمية غير متوفرة');
+      if (line) line.qty = all; else cart.push({ ...p, qty });
+      drawCart();
+    })));
+}
+function drawCart() {
+  $('cart').replaceChildren(...cart.map((c, i) =>
+    row(`${c.name} × ${c.qty} = ${money(c.qty * c.price)}`, 'حذف', () => { cart.splice(i, 1); drawCart(); })));
+  $('total').textContent = 'المجموع: ' + money(cart.reduce((t, c) => t + c.qty * c.price, 0));
+}
+async function load() {
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const [p, s] = await Promise.all([
+    db.from('products').select('*').order('name'),
+    db.from('sales').select('total').gte('created_at', start.toISOString())
+  ]);
+  if (p.error || s.error) return alert((p.error || s.error).message);
+  products = p.data;
+  $('today').textContent = 'مبيعات اليوم: ' + money(s.data.reduce((t, x) => t + Number(x.total), 0));
+  drawList(); drawCart();
+}
 async function show() {
   const { data: { session } } = await db.auth.getSession();
   $('login').hidden = !!session;
-  $('home').hidden = !session;
-  if (!session) return;
-  const { data, error } = await db.from('profiles')
-    .select('role').eq('id', session.user.id).single();
-  $('welcome').textContent = error
-    ? 'تعذر قراءة الحساب: ' + error.message
-    : 'أهلاً بك، صلاحيتك: ' + roles[data.role];
-  $('admin').hidden = data?.role !== 'admin';
-  if (data?.role === 'admin') loadAdmin();
+  $('app').hidden = !session;
+  if (session) load();
 }
-
-function fill(select, rows, label) {
-  const old = select.value;
-  select.replaceChildren(new Option(label, ''),
-    ...rows.map(r => new Option(r.name, r.id)));
-  select.value = old;
-}
-
-async function loadAdmin() {
-  const [courses, circles, students] = await Promise.all([
-    db.from('courses').select('id,name').order('id'),
-    db.from('circles').select('id,name').order('id'),
-    db.from('students').select('full_name, enrollments(circles(name))').order('full_name')
-  ]);
-  const error = courses.error || circles.error || students.error;
-  if (error) { $('msg').textContent = 'خطأ: ' + error.message; return; }
-  fill($('courseSelect'), courses.data, 'اختر الدورة');
-  fill($('circleSelect'), circles.data, 'اختر الحلقة');
-  $('students').replaceChildren(...students.data.map(s => {
-    const li = document.createElement('li');
-    li.textContent = s.full_name + ' - ' +
-      s.enrollments.map(e => e.circles.name).join('، ');
-    return li;
-  }));
-}
-
-function onSave(formId, save) {
-  $(formId).onsubmit = async e => {
-    e.preventDefault();
-    const button = e.target.querySelector('button');
-    button.disabled = true;
-    const { error } = await save();
-    button.disabled = false;
-    alert(error ? 'تعذر الحفظ: ' + error.message : 'تم الحفظ');
-    if (!error) {
-      e.target.querySelector('input').value = '';
-      loadAdmin();
-    }
-  };
-}
-
-onSave('courseForm', () =>
-  db.from('courses').insert({ name: $('courseName').value.trim() }));
-
-onSave('circleForm', () =>
-  db.from('circles').insert({
-    course_id: $('courseSelect').value, name: $('circleName').value.trim()
-  }));
-
-onSave('studentForm', async () => {
-  const student = await db.from('students')
-    .insert({ full_name: $('studentName').value.trim() }).select('id').single();
-  if (student.error) return student;
-  const link = await db.from('enrollments')
-    .insert({ student_id: student.data.id, circle_id: $('circleSelect').value });
-  if (link.error) await db.from('students').delete().eq('id', student.data.id);
-  return link;
-});
-
 $('login').onsubmit = async e => {
   e.preventDefault();
-  $('msg').textContent = 'جاري الدخول...';
-  const { error } = await db.auth.signInWithPassword({
-    email: $('email').value.trim(), password: $('password').value
-  });
-  $('msg').textContent = error ? 'تعذر الدخول: ' + error.message : '';
-  if (!error) show();
+  const { error } = await db.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
+  if (error) alert(error.message); else show();
 };
-
-$('logout').onclick = async () => { await db.auth.signOut(); show(); };
+$('add').onsubmit = async e => {
+  e.preventDefault();
+  const item = {};
+  for (const k of ['name', 'category', 'unit', 'cost', 'price', 'stock']) item[k] = $(k).value.trim();
+  const { error } = await db.from('products').insert(item);
+  if (error) return alert(error.message);
+  e.target.reset(); load();
+};
+$('sell').onclick = async () => {
+  if (!cart.length) return alert('الفاتورة فارغة');
+  $('sell').disabled = true;
+  const { data, error } = await db.rpc('make_sale', { items: cart.map(c => ({ id: c.id, qty: c.qty })) });
+  $('sell').disabled = false;
+  if (error) return alert(error.message);
+  alert('تم البيع، فاتورة رقم ' + data);
+  cart = []; load();
+};
+$('search').oninput = drawList;
 show();
 </script>
 </body>
